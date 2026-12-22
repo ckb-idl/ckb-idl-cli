@@ -1,16 +1,19 @@
 //! Minimal client for the Script Registry publication and read APIs.
 
+use std::time::Duration;
+
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::error::CliError;
 
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone)]
 pub struct RegistryClient {
     http: reqwest::Client,
-    base_url: String,
+    base_url: reqwest::Url,
     session_cookie: Option<String>,
 }
 
@@ -23,29 +26,38 @@ pub struct ReleaseArtifact<'a> {
 
 impl RegistryClient {
     pub fn new(base_url: &str, session: Option<&str>) -> Result<Self, CliError> {
-        let base_url = base_url.trim_end_matches('/');
-        let parsed = reqwest::Url::parse(base_url).map_err(|error| CliError::Registry {
+        let mut parsed = reqwest::Url::parse(base_url).map_err(|error| CliError::Registry {
             operation: "configure".into(),
             status: None,
             message: format!("registry URL is invalid: {error}"),
         })?;
-        if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        if !matches!(parsed.scheme(), "http" | "https")
+            || parsed.host_str().is_none()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+        {
             return Err(CliError::Registry {
                 operation: "configure".into(),
                 status: None,
                 message: "registry URL must use http or https and include a host".into(),
             });
         }
+        if !parsed.path().ends_with('/') {
+            parsed.set_path(&format!("{}/", parsed.path()));
+        }
         let session_cookie = session.map(normalize_session_cookie).transpose()?;
         Ok(Self {
             http: reqwest::Client::builder()
+                .timeout(REQUEST_TIMEOUT)
                 .build()
                 .map_err(|error| CliError::Registry {
                     operation: "configure".into(),
                     status: None,
                     message: error.to_string(),
                 })?,
-            base_url: base_url.to_string(),
+            base_url: parsed,
             session_cookie,
         })
     }
@@ -158,7 +170,7 @@ impl RegistryClient {
         digest: &str,
         bytes: Vec<u8>,
     ) -> Result<Value, CliError> {
-        let mut request = self.http.post(self.url(&path));
+        let mut request = self.http.post(self.url(&path)?);
         request = self.add_cookie(request);
         let response = request
             .header(reqwest::header::CONTENT_TYPE, media_type)
@@ -178,7 +190,7 @@ impl RegistryClient {
         path: String,
         body: Option<Value>,
     ) -> Result<Value, CliError> {
-        let mut request = self.http.request(method, self.url(&path));
+        let mut request = self.http.request(method, self.url(&path)?);
         request = self.add_cookie(request);
         if let Some(body) = body {
             request = request.json(&body);
@@ -190,8 +202,14 @@ impl RegistryClient {
         decode_response(operation, response).await
     }
 
-    fn url(&self, path: &str) -> String {
-        format!("{}{}", self.base_url, path)
+    fn url(&self, path: &str) -> Result<reqwest::Url, CliError> {
+        self.base_url
+            .join(path.trim_start_matches('/'))
+            .map_err(|error| CliError::Registry {
+                operation: "configure".into(),
+                status: None,
+                message: format!("registry endpoint path is invalid: {error}"),
+            })
     }
 
     fn add_cookie(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -215,16 +233,21 @@ async fn decode_response(operation: &str, response: reqwest::Response) -> Result
             "registry response exceeded the 1 MiB limit".into(),
         ));
     }
-    let bytes = response
-        .bytes()
+    let mut response = response;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
         .await
-        .map_err(|error| registry_error(operation, Some(status.as_u16()), error.to_string()))?;
-    if bytes.len() > MAX_RESPONSE_BYTES {
-        return Err(registry_error(
-            operation,
-            Some(status.as_u16()),
-            "registry response exceeded the 1 MiB limit".into(),
-        ));
+        .map_err(|error| registry_error(operation, Some(status.as_u16()), error.to_string()))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            return Err(registry_error(
+                operation,
+                Some(status.as_u16()),
+                "registry response exceeded the 1 MiB limit".into(),
+            ));
+        }
+        bytes.extend_from_slice(&chunk);
     }
     let value = if bytes.is_empty() {
         Value::Null
@@ -295,5 +318,17 @@ mod tests {
     #[test]
     fn rejects_invalid_registry_url() {
         assert!(RegistryClient::new("not a URL", None).is_err());
+    }
+
+    #[test]
+    fn preserves_base_path_prefix_and_rejects_query_or_fragment() {
+        let client =
+            RegistryClient::new("https://registry.example/api", None).expect("client config");
+        assert_eq!(
+            client.url("/health").expect("endpoint URL").as_str(),
+            "https://registry.example/api/health"
+        );
+        assert!(RegistryClient::new("https://registry.example/api?tenant=one", None).is_err());
+        assert!(RegistryClient::new("https://registry.example/api#health", None).is_err());
     }
 }

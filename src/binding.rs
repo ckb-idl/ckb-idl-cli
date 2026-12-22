@@ -110,24 +110,50 @@ pub fn verify_binding(
     let idl_path = idl_path.as_ref();
     let bound_code_data =
         fs::read(executable_path).map_err(|error| CliError::io(executable_path, error))?;
-    let parsed = parse_bound_code(&bound_code_data).map_err(invalid_trailer)?;
-    let idl = ValidatedIdl::from_path(idl_path)?;
+    let idl_bytes = fs::read(idl_path).map_err(|error| CliError::io(idl_path, error))?;
+    let manifest_bytes = manifest_path
+        .map(|path| fs::read(path).map_err(|error| CliError::io(path, error)))
+        .transpose()?;
+    verify_binding_bytes(
+        executable_path,
+        &bound_code_data,
+        idl_path,
+        &idl_bytes,
+        manifest_path,
+        manifest_bytes.as_deref(),
+    )
+}
+
+/// Verifies already-loaded bundle bytes without rereading mutable paths.
+/// Paths are used only for stable file-name values and diagnostics.
+pub fn verify_binding_bytes(
+    executable_path: &Path,
+    bound_code_data: &[u8],
+    idl_path: &Path,
+    idl_bytes: &[u8],
+    manifest_path: Option<&Path>,
+    manifest_bytes: Option<&[u8]>,
+) -> Result<VerificationReport, CliError> {
+    let parsed = parse_bound_code(bound_code_data).map_err(invalid_trailer)?;
+    let idl = ValidatedIdl::from_bytes(idl_bytes.to_vec())?;
     if parsed.trailer.idl_sha256 != idl.sha256() {
         return Err(CliError::CommitmentMismatch {
             message: "Binding Trailer 1 IDL digest does not match frozen IDL".into(),
         });
     }
 
-    if let Some(manifest_path) = manifest_path {
-        let manifest_bytes =
-            fs::read(manifest_path).map_err(|error| CliError::io(manifest_path, error))?;
-        let manifest = BindingManifest::from_canonical_bytes(&manifest_bytes)?;
+    if manifest_path.is_some() {
+        let manifest_bytes = manifest_bytes.ok_or_else(|| CliError::ManifestMismatch {
+            path: String::new(),
+            message: "manifest path was supplied without manifest bytes".into(),
+        })?;
+        let manifest = BindingManifest::from_canonical_bytes(manifest_bytes)?;
         manifest.verify_artifacts(
             utf8_file_name(executable_path)?,
             utf8_file_name(idl_path)?,
             idl.sha256(),
             parsed.clean_executable,
-            &bound_code_data,
+            bound_code_data,
         )?;
     }
 
@@ -135,7 +161,7 @@ pub fn verify_binding(
         idl_sha256: idl.sha256(),
         clean_executable_bytes: parsed.clean_executable.len(),
         bound_code_data_bytes: bound_code_data.len(),
-        bound_code_data_ckb_hash: ckb_data_hash(&bound_code_data),
+        bound_code_data_ckb_hash: ckb_data_hash(bound_code_data),
     })
 }
 

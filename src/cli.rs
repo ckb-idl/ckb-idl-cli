@@ -256,10 +256,22 @@ async fn publish(args: PublishArgs) -> Result<(), CliError> {
                 message: "--manifest requires --idl".into(),
             });
         };
-        crate::binding::verify_binding(&args.executable, idl_path, Some(manifest_path))?;
         let manifest_bytes =
             fs::read(manifest_path).map_err(|error| CliError::io(manifest_path, error))?;
         BindingManifest::from_canonical_bytes(&manifest_bytes)?;
+        let idl_bytes = idl_artifact
+            .as_ref()
+            .expect("--idl was checked above")
+            .2
+            .as_slice();
+        crate::binding::verify_binding_bytes(
+            &args.executable,
+            &executable_bytes,
+            idl_path,
+            idl_bytes,
+            Some(manifest_path),
+            Some(&manifest_bytes),
+        )?;
         Some((
             hex_prefixed(crate::hash::sha256(&manifest_bytes)),
             file_name(manifest_path)?.to_string(),

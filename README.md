@@ -67,7 +67,7 @@ Stable non-parser error codes are:
 | 4 | `invalid_trailer` |
 | 5 | `commitment_mismatch` |
 | 6 | `manifest_mismatch` |
-| 7 | `io_error`, `filesystem_safety`, or `not_implemented` |
+| 7 | `io_error`, `filesystem_safety`, `registry_error`, or `not_implemented` |
 
 ## Registry publication
 
