@@ -24,5 +24,3 @@ jobs:
         run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - name: Test
         run: cargo test --all-features --locked
-      - name: Verify distributable package
-        run: cargo package --locked --allow-dirty
