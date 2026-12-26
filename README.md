@@ -35,8 +35,10 @@ minify, normalize, or rewrite the IDL before hashing.
 
 ## Status
 
-`validate`, `bind`, `verify`, and `inspect` are implemented. Network deployment
-and script-registry publication remain outside this CLI's current scope.
+`validate`, `bind`, `verify`, and `inspect` are implemented. Registry
+publication, deployment registration, and public verification-status retrieval
+are also available. The CLI never submits a CKB transaction or implicitly binds
+an executable during publication.
 
 ## Command interface
 
@@ -45,6 +47,14 @@ ckb-idl validate --idl <path>
 ckb-idl bind --executable <clean> --idl <canonical-idl> --out-dir <dir>
 ckb-idl verify --executable <bound> --idl <frozen-idl> [--manifest <path>]
 ckb-idl inspect --executable <bound>
+ckb-idl publish --namespace <name> --package <name> --version <version> \
+  --executable <path> [--idl <path>] [--manifest <path>]
+ckb-idl register-deployment --namespace <name> --package <name> \
+  --version <version> --executable-sha256 <digest> --network <network> \
+  --transaction-hash <hash> --output-index <index> --hash-type <type> \
+  --code-hash <hash>
+ckb-idl status --namespace <name> --package <name> --version <version>
+ckb-idl ping [--registry-url <url>] [--ready]
 ```
 
 Use `ckb-idl --help` for the current argument-level help.
@@ -57,7 +67,30 @@ Stable non-parser error codes are:
 | 4 | `invalid_trailer` |
 | 5 | `commitment_mismatch` |
 | 6 | `manifest_mismatch` |
-| 7 | `io_error`, `filesystem_safety`, or `not_implemented` |
+| 7 | `io_error`, `filesystem_safety`, `registry_error`, or `not_implemented` |
+
+## Registry publication
+
+The Registry URL defaults to `http://localhost:3000` and can be overridden with
+`--registry-url`. Mutating commands require the Registry's opaque browser
+session cookie, supplied with `--session-cookie` or `CKB_REGISTRY_SESSION`.
+The cookie is not a GitHub access token; the current Registry does not expose a
+separate CLI token exchange.
+
+`publish` requires an executable and accepts an optional exact canonical IDL.
+If `--manifest` is supplied, the existing local `verify` logic validates the
+complete bundle before any artifact is uploaded. Publication uploads exact
+bytes and creates the release; it does not bind, deploy, or register a chain
+outpoint. A release's namespace and package must already exist in the Registry.
+
+`register-deployment` records an existing transaction/output declaration only.
+It does not submit a transaction or claim that verification has completed.
+`status` uses the public release-read endpoint and displays the Registry's
+registration, verification, observation, and freshness projection.
+
+`ping` calls public `GET /health`, similar to `redis-cli PING`. Use `--ready`
+to call `GET /health/ready` and check database, Redis, and storage dependencies
+as well.
 
 ## Binding Trailer 1
 

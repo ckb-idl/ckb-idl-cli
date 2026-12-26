@@ -44,6 +44,15 @@ pub enum CliError {
     #[error("category=filesystem_safety path={path:?} message={message:?}")]
     FilesystemSafety { path: PathBuf, message: String },
 
+    #[error(
+        "category=registry_error operation={operation:?} status={status:?} message={message:?}"
+    )]
+    Registry {
+        operation: String,
+        status: Option<u16>,
+        message: String,
+    },
+
     #[error("category=not_implemented path= message=command `{command}` is not implemented yet")]
     NotImplemented { command: &'static str },
 }
@@ -58,6 +67,7 @@ impl CliError {
             Self::ManifestMismatch { .. } => "manifest_mismatch",
             Self::Io { .. } => "io_error",
             Self::FilesystemSafety { .. } => "filesystem_safety",
+            Self::Registry { .. } => "registry_error",
             Self::NotImplemented { .. } => "not_implemented",
         }
     }
@@ -70,9 +80,10 @@ impl CliError {
             Self::InvalidTrailer { .. } => ExitCode::InvalidTrailer as i32,
             Self::CommitmentMismatch { .. } => ExitCode::CommitmentMismatch as i32,
             Self::ManifestMismatch { .. } => ExitCode::ManifestMismatch as i32,
-            Self::Io { .. } | Self::FilesystemSafety { .. } | Self::NotImplemented { .. } => {
-                ExitCode::IoOrFilesystemSafety as i32
-            }
+            Self::Io { .. }
+            | Self::FilesystemSafety { .. }
+            | Self::Registry { .. }
+            | Self::NotImplemented { .. } => ExitCode::IoOrFilesystemSafety as i32,
         }
     }
 
