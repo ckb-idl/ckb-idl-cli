@@ -14,7 +14,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4", features = ["derive", "env"] }
 ckb-hash = "0.202"
-ckb-idl-client = { git = "https://github.com/OWK50GA/ckb-idl-client.git", rev = "ed5668441cb9cba706c0f92b8fa8b53999551ff0" }
+ckb-idl-client = { git = "https://github.com/ckb-idl/ckb-idl-client.git", rev = "ed5668441cb9cba706c0f92b8fa8b53999551ff0" }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -27,3 +27,4 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [dev-dependencies]
 blake2b_simd = "1"
+wiremock = "0.6"
