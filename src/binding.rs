@@ -6,6 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use ckb_idl_client::{IdlClient, IdlError};
+
 use crate::{
     bundle::{BundleContents, BundleSources, PublishedBundle, publish_bundle},
     error::CliError,
@@ -136,11 +138,8 @@ pub fn verify_binding_bytes(
 ) -> Result<VerificationReport, CliError> {
     let parsed = parse_bound_code(bound_code_data).map_err(invalid_trailer)?;
     let idl = ValidatedIdl::from_bytes(idl_bytes.to_vec())?;
-    if parsed.trailer.idl_sha256 != idl.sha256() {
-        return Err(CliError::CommitmentMismatch {
-            message: "Binding Trailer 1 IDL digest does not match frozen IDL".into(),
-        });
-    }
+    let client_report =
+        IdlClient::verify_binding(bound_code_data, idl_bytes).map_err(map_client_binding_error)?;
 
     if manifest_path.is_some() {
         let manifest_bytes = manifest_bytes.ok_or_else(|| CliError::ManifestMismatch {
@@ -158,11 +157,40 @@ pub fn verify_binding_bytes(
     }
 
     Ok(VerificationReport {
-        idl_sha256: idl.sha256(),
+        idl_sha256: client_report.idl_sha256,
         clean_executable_bytes: parsed.clean_executable.len(),
         bound_code_data_bytes: bound_code_data.len(),
         bound_code_data_ckb_hash: ckb_data_hash(bound_code_data),
     })
+}
+
+fn map_client_binding_error(error: IdlError) -> CliError {
+    match error {
+        IdlError::HashMismatch { .. } => CliError::CommitmentMismatch {
+            message: error.to_string(),
+        },
+        IdlError::InsufficientData { .. } | IdlError::InvalidTrailer { .. } => {
+            CliError::InvalidTrailer {
+                message: error.to_string(),
+            }
+        }
+        IdlError::NonCanonicalDocument => CliError::IdlValidation {
+            category: "non_canonical_document",
+            path: String::new(),
+            message: error.to_string(),
+        },
+        IdlError::DeserializationError(_) | IdlError::InvalidDocument { .. } => {
+            CliError::InvalidDocument {
+                path: error.path().to_owned(),
+                message: error.to_string(),
+            }
+        }
+        other => CliError::IdlValidation {
+            category: other.category(),
+            path: other.path().to_owned(),
+            message: other.to_string(),
+        },
+    }
 }
 
 fn reject_non_clean_executable(path: &Path, bytes: &[u8]) -> Result<(), CliError> {

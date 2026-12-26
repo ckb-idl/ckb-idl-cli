@@ -194,8 +194,7 @@ dependencies = [
 [[package]]
 name = "ckb-idl-client"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ccec25c3e9129ce73ea36257f08142dded09c881e67e5a9ad1fbf49d1ccf2a5c"
+source = "git+https://github.com/OWK50GA/ckb-idl-client.git?rev=ed5668441cb9cba706c0f92b8fa8b53999551ff0#ed5668441cb9cba706c0f92b8fa8b53999551ff0"
 dependencies = [
  "blake2b_simd",
  "hex",
